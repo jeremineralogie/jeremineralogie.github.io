@@ -102,3 +102,27 @@ test("un article et une archive listent les pièces de la collection et de la bo
   const archive = visible(await read("documents/les-mineraux/index.html"));
   assert.ok(archive.includes('href="/specimens/fluorite-la-barre/"'), "spécimen de la collection");
 });
+
+// Liens du menu, du bas de page et du texte : tous écrits depuis la racine du site (« /boutique.html »), jamais relatifs à la fiche.
+// Un outil qui ignore <base href="/"> recollait « boutique.html » à l'adresse de la fiche et tombait sur la page introuvable.
+test("dans les pages générées, aucun lien interne n'est relatif à l'adresse de la fiche", async () => {
+  const relative = /<a\b[^>]*?\shref="(?![a-z][a-z0-9+.-]*:|\/|#)([^"]+)"/gi;
+  let checked = 0;
+  for (const folder of ["mineraux", "pieces", "specimens", "lire", "documents", "glossaire", "gisements", "communes", "departements", "themes"]) {
+    for (const entry of await readdir(path.join(tmp, folder), { withFileTypes: true, recursive: true })) {
+      if (entry.name !== "index.html") continue;
+      const html = await read(path.join(path.relative(tmp, entry.parentPath ?? entry.path), "index.html"));
+      checked += 1;
+      assert.deepEqual([...html.matchAll(relative)].map(match => match[1]), [], `liens relatifs dans ${entry.parentPath ?? entry.path}`);
+    }
+  }
+  assert.ok(checked > 10, "pages contrôlées");
+});
+
+test("le menu, le logo et le pied de page des fiches pointent vers la racine du site", async () => {
+  const html = await read("mineraux/" + (await readdir(path.join(tmp, "mineraux")))[0] + "/index.html");
+  assert.match(html, /<a class="brand" href="\/">/);
+  for (const page of ["boutique", "articles", "archives", "collection", "carte", "apprendre", "jeux", "identification", "apropos", "reseaux", "contact", "legal", "favoris"]) assert.ok(html.includes(`href="/${page}.html"`), `/${page}.html`);
+  assert.ok(html.includes('<base href="/">'), "la balise de base reste en place");
+  assert.ok(html.includes('href="mailto:') || !html.includes('href="/mailto:'), "les liens mailto: ne sont pas modifiés");
+});

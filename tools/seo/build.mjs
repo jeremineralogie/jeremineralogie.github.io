@@ -105,8 +105,13 @@ function renderPage(template, page) {
   if (page.visible && html.includes('<div id="detail"></div>')) html = html.replace('<div id="detail"></div>', `<div id="detail"><div data-seo>${page.visible}</div></div>`);
   else html = html.replace("<main>", page.visible ? `<main><div data-seo>${page.visible}</div>` : `<main><div class="visually-hidden" data-seo>${page.hidden}</div>`);
   if (page.visible) html = html.replace(/<p class="notice" id="(fiche-status|detail-status)"/, '<p class="notice" id="$1" hidden');
-  return html;
+  return rootLinks(html);
 }
+// Liens du menu, du bas de page et du texte écrits « boutique.html » : devenus « /boutique.html ».
+// Un navigateur les lit bien grâce à <base href="/">, mais certains outils automatiques l'ignorent, les recollent à l'adresse de la fiche
+// (« /mineraux/x/boutique.html ») et tombent sur la page introuvable. Les liens déjà absolus, externes, d'ancre, mailto: ou tel: ne changent pas.
+const rootLink = href => href === "index.html" ? "/" : `/${href}`;
+const rootLinks = html => html.replace(/(<a\b[^>]*?\shref=")([^"]*)(")/g, (all, start, href, end) => href && !/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(href) ? `${start}${rootLink(href)}${end}` : all);
 const p = text => text ? `<p>${esc(text)}</p>` : "";
 const dateFr = value => value ? new Intl.DateTimeFormat("fr-FR").format(new Date(`${String(value).slice(0, 10)}T00:00:00`)) : "";
 const formatNum = value => Number(value).toLocaleString("fr-FR", { maximumFractionDigits: 3 });
