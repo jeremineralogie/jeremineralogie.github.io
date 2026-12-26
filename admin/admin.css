@@ -259,3 +259,14 @@ body.admin-page .admin-main .admin-panel .st-title h3{display:block!important;wi
 .st-form select,.st-form input{min-height:44px;width:100%}
 .st-form .stats-note{grid-column:1/-1;margin:0}
 .st-table button.link{background:none;border:0;padding:0;cursor:pointer;color:#c9a7ff;text-decoration:underline;font:inherit}
+
+/* Listes Boutique et Ma collection : miniature de la première photo, prix et promotion en cours */
+.admin-list button.admin-row{display:flex;align-items:center;gap:12px}
+.admin-thumb{flex:none;width:56px;height:56px;object-fit:cover;background:#000;border:1px solid var(--line)}
+.admin-thumb--none{display:grid;place-items:center;padding:4px;text-align:center;font-size:.6rem;line-height:1.15;color:var(--muted)}
+.admin-row-text{display:grid;gap:3px;min-width:0}
+.admin-row-title{overflow-wrap:anywhere}
+.admin-row-meta{font-size:.82rem;color:var(--muted)}
+.admin-promo-tag{display:inline-block;padding:1px 9px;border-radius:999px;background:linear-gradient(180deg,#f6dc8c,#d9a640 60%,#b8821f);color:#2a1305;font-size:.72rem;font-weight:600;white-space:nowrap}
+.promo-preview{display:block;margin-top:6px;color:#f6dc8c}
+.promo-preview.is-error{color:#ff8fa5}

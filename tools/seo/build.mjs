@@ -15,6 +15,7 @@ import { categoryLabel } from "../../assets/js/reference-resolver.js";
 import { blocksToText } from "../../assets/js/article-content.js";
 import { matcher, glossaryParts, foldText, propertyParts, PRECISE_LABELS, LABEL_TERMS } from "../../assets/js/glossary-match.js";
 import { buildLinker } from "../../assets/js/entity-links.js";
+import { discountOf, salePriceCents, basePriceCents, formatMoney, promoLabel } from "../../assets/js/promo.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const SITE = "https://jeremineralogie.fr";
@@ -133,7 +134,7 @@ async function main() {
   const read = (name, query) => fetchRows(cfg, name, query);
   const [minerals, pieces, specimens, articles, archives, terms, mines, localities, departments, regions, occurrences, articleMines, articleLocalities, articleDepartments, archiveMines, archiveLocalities, archiveDepartments, articleMinerals, archiveMinerals, articleSpecimens, articleShopItems, archiveSpecimens, archiveShopItems] = await Promise.all([
     read("minerals", `minerals?select=id,slug,name,rarity,formula,chemical_class,crystal_system,hardness,hardness_max,density,density_max,colors,streak,luster,transparency,cleavage,fracture,habit,fluorescence,varieties,confusions,etymology,photo_credit,mineral_group,is_group,description,formation,updated_at,media:mineral_media(${MEDIA})&publication_status=eq.published&order=slug`),
-    read("shop_items", `shop_items?select=slug,reference,sale_status,keywords,weight_grams,discovery_date_text,locality_name,locality:localities!shop_items_locality_id_fkey(name),region:regions!shop_items_region_id_fkey(name),associations:shop_item_associations(mineral:minerals(name)),title,mineral_name,mineral_id,mine_id,locality_id,department_code,provenance,price_cents,currency,description,dimensions,updated_at,mineral:minerals!shop_items_mineral_id_fkey(name,slug),mine:mines!shop_items_mine_id_fkey(name),department:departments!shop_items_department_code_fkey(name,region:regions!departments_region_id_fkey(name)),media:shop_item_media(${MEDIA})&publication_status=eq.published&sale_status=in.(available,sold)&order=reference`),
+    read("shop_items", `shop_items?select=slug,reference,sale_status,discount_percent,keywords,weight_grams,discovery_date_text,locality_name,locality:localities!shop_items_locality_id_fkey(name),region:regions!shop_items_region_id_fkey(name),associations:shop_item_associations(mineral:minerals(name)),title,mineral_name,mineral_id,mine_id,locality_id,department_code,provenance,price_cents,currency,description,dimensions,updated_at,mineral:minerals!shop_items_mineral_id_fkey(name,slug),mine:mines!shop_items_mine_id_fkey(name),department:departments!shop_items_department_code_fkey(name,region:regions!departments_region_id_fkey(name)),media:shop_item_media(${MEDIA})&publication_status=eq.published&sale_status=in.(available,sold)&order=reference`),
     read("specimens", `specimens?select=slug,dimensions,weight_text,weight_grams,keywords,discovery_date_text,region_name,associations:specimen_associations(mineral:minerals(name)),mine:mines!specimens_mine_id_fkey(name),mineral_name,mineral_id,mine_id,locality_id,department_code,provenance,locality_name,department_name,country,description,updated_at,mineral:minerals!specimens_mineral_id_fkey(name,slug),media:specimen_media(${MEDIA})&publication_status=eq.published&order=slug`),
     read("articles", `articles?select=id,slug,title,category,excerpt,body,published_on,updated_at,media:article_media(${MEDIA})&publication_status=eq.published&order=slug`),
     read("archive_documents", `archive_documents?select=id,slug,title,category,description,summary,cover_bucket,cover_path,document_date,updated_at&publication_status=eq.published&bucket_id=eq.site-media-public&order=slug`),
@@ -263,7 +264,10 @@ async function main() {
   pieces.forEach(item => {
     const name = clean(item.mineral_name || item.mineral?.name) || clean(item.title) || "Spécimen";
     const mine = clean(item.mine?.name);
-    const price = new Intl.NumberFormat("fr-FR", { style: "currency", currency: item.currency || "EUR" }).format((item.price_cents ?? 0) / 100).replace(/\u202f|\u00a0/g, " ");
+    const plain = cents => formatMoney(cents, item.currency).replace(/\u202f|\u00a0/g, " ");
+    const discount = discountOf(item), basePrice = plain(basePriceCents(item)), price = plain(salePriceCents(item));
+    // Promotion : « 39,60 € au lieu de 45,00 € (−12 %) » dans la description, prix barré puis prix réduit dans la page, prix réduit dans les données structurées.
+    const priceSentence = discount ? `${price} au lieu de ${basePrice} (−${discount} %)` : price;
     const where = [mine, clean(item.department?.name)].filter(Boolean).join(", ");
     const url = `${SITE}/${FOLDERS.piece}/${slugify(item.reference || item.slug)}/`;
     const image = photoUrl(cfg, item.media);
@@ -272,15 +276,15 @@ async function main() {
     const othersOfMine = item.mine_id ? mineralsOf(specimens.filter(row => row.mine_id === item.mine_id), pieces.filter(row => row.mine_id === item.mine_id)).filter(row => row.slug !== item.mineral?.slug) : [];
     add("piece", item.reference || item.slug, {
       template: "piece", page: "piece", params: `ref=${item.reference || item.slug}`, lastmod: day(item.updated_at), image, ogType: "product",
-      title: pieceTitle(name, mine), description: cut(`${name}${where ? ` de ${where}` : ""} — ${price}. ${item.description || "Spécimen disponible dans la boutique Jeremineralogie."}`),
-      visible: crumbNav(crumbs("piece", name, url)) + `<div class="specimen"><div>${image ? `<div class="gallery-main"><img src="${esc(image)}" alt="${esc(pieceAlt)}">${sold ? `<span class="sold-ribbon">Vendu</span>` : ""}</div>` : ""}</div><div class="details"><div class="kicker">Boutique</div><h1 class="page-title">${esc(name)}</h1>`
+      title: pieceTitle(name, mine), description: cut(`${name}${where ? ` de ${where}` : ""} — ${priceSentence}. ${item.description || "Spécimen disponible dans la boutique Jeremineralogie."}`),
+      visible: crumbNav(crumbs("piece", name, url)) + `<div class="specimen"><div>${image ? `<div class="gallery-main"><img src="${esc(image)}" alt="${esc(pieceAlt)}">${sold ? `<span class="sold-ribbon">Vendu</span>` : ""}</div>` : ""}${discount ? `<div class="promo-band promo-band--page"><span class="promo-word">Promotion </span>${esc(promoLabel(item).replace(/^Promotion\s+/, ""))}</div>` : ""}</div><div class="details"><div class="kicker">Boutique</div><h1 class="page-title">${esc(name)}</h1>`
         + `${dl("", [["Référence", clean(item.reference)], ["Minéral", clean(item.mineral_name || item.mineral?.name), item.mineral?.slug ? linkTo(clean(item.mineral_name || item.mineral?.name), href("mineral", item.mineral.slug)) : undefined],
           ["Gisement", mine, mine && mineById.get(item.mine_id) ? linkTo(mine, href("mine", mineById.get(item.mine_id).slug)) : undefined],
           ["Commune", clean(item.locality?.name || item.locality_name || localityById.get(item.locality_id)?.name), localityById.get(item.locality_id) ? linkTo(clean(item.locality?.name || item.locality_name || localityById.get(item.locality_id).name), href("locality", localityById.get(item.locality_id).slug)) : undefined],
-          ["Département", clean(item.department?.name), departmentHref(item.department_code) ? linkTo(clean(item.department?.name), departmentHref(item.department_code)) : undefined], ["Dimensions", clean(item.dimensions)]])}${sold ? `<p class="meta sold-note">Cette pièce a été vendue.</p>` : `<div class="price">${esc(price)}</div>`}</div></div>`
+          ["Département", clean(item.department?.name), departmentHref(item.department_code) ? linkTo(clean(item.department?.name), departmentHref(item.department_code)) : undefined], ["Dimensions", clean(item.dimensions)]])}${sold ? `<p class="meta sold-note">Cette pièce a été vendue.</p>` : `<div class="price${discount ? " has-promo" : ""}">${discount ? `<span class="price-line"><span class="visually-hidden">Ancien prix : </span><s class="price-old">${esc(basePrice)}</s><span class="visually-hidden"> Prix en promotion : </span><span class="price-now">${esc(price)}</span></span>` : esc(price)}</div>`}</div></div>`
         + `${item.description ? `<div class="content"><h2>Description</h2>${p(item.description)}</div>` : ""}${listBlock("Autres minéraux de ce gisement", othersOfMine.map(mineralEntry), "div", "h2", "content related-block")}${listBlock("Minéraux similaires", item.mineral?.slug && mineralBySlug.get(item.mineral.slug) ? similarMinerals(mineralBySlug.get(item.mineral.slug), minerals).map(mineralEntry) : [], "div", "h2", "content related-block")}`,
       jsonld: { "@type": "Product", name: `${name}${mine ? ` — ${mine}` : ""}`, sku: item.reference || undefined, description: cut(item.description || name, 500), image: image ? [image] : undefined,
-        offers: { "@type": "Offer", price: ((item.price_cents ?? 0) / 100).toFixed(2), priceCurrency: item.currency || "EUR", availability: sold ? "https://schema.org/SoldOut" : "https://schema.org/InStock", url, seller: { "@type": "Organization", name: "Jeremineralogie" } } },
+        offers: { "@type": "Offer", price: (salePriceCents(item) / 100).toFixed(2), priceCurrency: item.currency || "EUR", availability: sold ? "https://schema.org/SoldOut" : "https://schema.org/InStock", url, seller: { "@type": "Organization", name: "Jeremineralogie" } } },
       extra: breadcrumb(...crumbs("piece", name, url))
     });
   });

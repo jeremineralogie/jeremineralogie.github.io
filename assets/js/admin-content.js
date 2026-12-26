@@ -9,6 +9,7 @@ import { blocksToText } from "./article-content.js";
 import { formatDiscoveryDate, parseDiscoveryDate, parseWeight } from "./specimen-fields.js";
 import { nextReference, referencePrefix } from "./shop-reference.js";
 import { RARITIES, MINERAL_GROUPS } from "./rarity.js";
+import { MAX_DISCOUNT, MIN_DISCOUNT, discountOf, formatMoney, salePriceCents } from "./promo.js";
 
 const PUBLIC_BUCKET = "site-media-public";
 const DRAFT_BUCKET = "admin-staging";
@@ -61,6 +62,8 @@ const sections = [
     { key: "provenance", label: "Pays", notNull: true },
     { key: "dimensions", label: "Dimensions", notNull: true }, { key: "weight_grams", label: "Poids (g)", type: "number", step: "0.001" },
     { key: "description", label: "Description", type: "textarea", notNull: true }, { key: "price_cents", label: "Prix (euros)", type: "number", step: "0.01", required: true, euros: true },
+    { key: "discount_percent", label: "Promotion (% de réduction)", type: "number", step: "1", min: MIN_DISCOUNT, max: MAX_DISCOUNT, integer: true, zeroMeansNone: true, placeholder: "Aucune",
+      help: "Laisse vide pour aucune promotion. Exemple : 12 retire 12 % du prix sur tout le site et affiche un bandeau « Promotion −12 % » sur la carte et sous la photo. Une pièce vendue n’affiche pas de promotion." },
     { key: "link_articles", label: "Articles liés", ref: "articles", display: "title", multi: true }, { key: "link_archives", label: "Archives liées", ref: "archive_documents", display: "title", multi: true },
     { key: "sale_status", label: "Disponibilité", type: "select", options: [["available", "Disponible"], ["sold", "Vendu"], ["hidden", "Masqué"]] },
     { key: "publication_status", label: "Publication", type: "select", options: PUBLICATION_OPTIONS },
@@ -311,6 +314,58 @@ async function loadRecords() {
   if (error) throw error;
   records = data || [];
   currentMedia = [];
+  await loadThumbs();
+}
+
+// Miniatures de la liste (Boutique et Ma collection) : la première photo de chaque fiche (position la plus basse), comme sur le site.
+const THUMB_SECTIONS = new Set(["collection", "shop"]);
+let thumbs = null; // null : cette section n'affiche pas de miniatures ; sinon table id de la fiche → adresse de l'image
+async function loadThumbs() {
+  thumbs = null;
+  if (!THUMB_SECTIONS.has(activeSection.id) || !activeSection.mediaTable) return;
+  try {
+    const first = new Map(), ids = records.map(record => record.id).filter(Boolean);
+    for (let start = 0; start < ids.length; start += 80) {
+      const { data, error } = await client.from(activeSection.mediaTable).select(`${activeSection.foreignKey},bucket_id,storage_path,position`).in(activeSection.foreignKey, ids.slice(start, start + 80)).order("position", { ascending: true });
+      if (error) throw error;
+      (data || []).forEach(row => { const key = row[activeSection.foreignKey], known = first.get(key); if (!known || (row.position ?? 0) < (known.position ?? 0)) first.set(key, row); });
+    }
+    const urls = new Map(), staged = [];
+    first.forEach((row, key) => {
+      if (!row.storage_path) return;
+      if (row.bucket_id === PUBLIC_BUCKET) urls.set(key, client.storage.from(PUBLIC_BUCKET).getPublicUrl(thumbPathOf(row.storage_path) || row.storage_path).data.publicUrl);
+      else staged.push([key, row]);
+    });
+    // Fiches non publiées : leurs photos sont dans un dossier privé, lisible par des adresses temporaires.
+    for (const bucket of new Set(staged.map(([, row]) => row.bucket_id))) {
+      const group = staged.filter(([, row]) => row.bucket_id === bucket);
+      const { data } = await client.storage.from(bucket).createSignedUrls(group.map(([, row]) => row.storage_path), 3600);
+      (data || []).forEach((entry, index) => { if (entry?.signedUrl) urls.set(group[index][0], entry.signedUrl); });
+    }
+    thumbs = urls;
+  } catch (error) {
+    console.error("Miniatures de la liste :", error);
+    thumbs = new Map(); // la liste reste utilisable, sans photos
+  }
+}
+
+// Ligne de la liste avec miniature ; en boutique, prix et promotion en cours.
+function fillListRow(button, record, title) {
+  button.classList.add("admin-row");
+  const thumb = thumbs.get(record.id);
+  if (thumb) { const image = document.createElement("img"); image.className = "admin-thumb"; image.src = thumb; image.alt = ""; image.loading = "lazy"; image.decoding = "async"; button.append(image); }
+  else { const none = document.createElement("span"); none.className = "admin-thumb admin-thumb--none"; none.textContent = "Pas de photo"; button.append(none); }
+  const box = document.createElement("span"); box.className = "admin-row-text";
+  const name = document.createElement("span"); name.className = "admin-row-title"; name.textContent = title; box.append(name);
+  if (activeSection.id === "shop") {
+    const meta = document.createElement("span"); meta.className = "admin-row-meta";
+    const state = record.sale_status === "sold" ? " · vendu" : record.sale_status === "hidden" ? " · masqué" : "";
+    meta.append(document.createTextNode(`${formatMoney(record.price_cents, record.currency)}${state}`));
+    const discount = discountOf(record);
+    if (discount) { const tag = document.createElement("span"); tag.className = "admin-promo-tag"; tag.textContent = `Promo −${discount} % → ${formatMoney(salePriceCents(record), record.currency)}`; meta.append(" ", tag); }
+    box.append(meta);
+  }
+  button.append(box);
 }
 
 function renderWorkspace() {
@@ -339,7 +394,8 @@ function buildListPanel() {
     const button = document.createElement("button"); button.type = "button";
     const labelField = activeSection.table === "shop_items" || activeSection.table === "articles" || activeSection.table === "archive_documents" ? "title" : activeSection.table === "site_settings" ? "key" : activeSection.table === "glossary_terms" ? "term" : "name";
     const label = activeSection.listLabel?.(record) || record[labelField] || record.code || record.reference || (activeSection.table === "mineral_occurrences" ? `${refs.minerals?.find(item => item.id === record.mineral_id)?.name || "Minéral"} · ${refs.departments?.find(item => item.code === record.department_code)?.name || record.department_code}` : "Entrée");
-    button.textContent = `${label}${record.publication_status ? ` — ${record.publication_status === "published" ? "publié" : "brouillon"}` : ""}`;
+    const title = `${label}${record.publication_status ? ` — ${record.publication_status === "published" ? "publié" : "brouillon"}` : ""}`;
+    if (thumbs) fillListRow(button, record, title); else button.textContent = title;
     button.addEventListener("click", () => void selectRecord(record)); list.append(button);
   });
   if (!records.length) { const empty = document.createElement("p"); empty.className = "admin-empty"; empty.textContent = "Aucun élément enregistré pour le moment."; list.append(empty); }
@@ -372,6 +428,7 @@ function buildEditorPanel() {
   if (activeSection.autoReference && !selectedRecord) wireAutoReference(form);
   wireGeoAutofill(form);
   if (activeSection.id === "collection" || activeSection.id === "shop") wireKeywordsAuto(form, refs);
+  if (activeSection.id === "shop") wirePromoPreview(form);
   if (activeSection.id === "localities") addLocateTool(form);
   else if (activeSection.id === "mines") addMinePointTool(form);
   else addPointTool(form);
@@ -395,6 +452,22 @@ function buildEditorPanel() {
   form.addEventListener("submit", event => { event.preventDefault(); void saveRecord(form); });
   editorPanel.append(form);
   return editorPanel;
+}
+
+// Sous le champ Promotion : le prix qui sera affiché sur le site, recalculé à chaque frappe (« 45,00 € → 39,60 € »).
+function wirePromoPreview(form) {
+  const price = form.elements.namedItem("price_cents"), discount = form.elements.namedItem("discount_percent");
+  if (!price || !discount) return;
+  const note = document.createElement("small"); note.className = "promo-preview"; note.setAttribute("aria-live", "polite"); discount.parentElement.append(note);
+  const update = () => {
+    const raw = text(discount.value), percent = Number(raw), cents = Math.round(Number(price.value) * 100);
+    if (!raw || percent === 0) { note.textContent = ""; return; }
+    const probe = { price_cents: cents, discount_percent: percent, currency: selectedRecord?.currency || "EUR", sale_status: "available" };
+    if (!discountOf(probe)) { note.textContent = `La promotion doit être un nombre entier de ${MIN_DISCOUNT} à ${MAX_DISCOUNT}.`; note.classList.add("is-error"); return; }
+    note.classList.remove("is-error");
+    note.textContent = Number.isFinite(cents) && cents > 0 ? `Prix affiché sur le site : ${formatMoney(cents, probe.currency)} → ${formatMoney(salePriceCents(probe), probe.currency)}` : "Renseigne le prix pour voir le prix réduit.";
+  };
+  price.addEventListener("input", update); discount.addEventListener("input", update); update();
 }
 
 // typed : valeur libre à afficher dans « Autre » quand la fiche n'a qu'un nom, sans lien vers le référentiel (anciennes fiches).
@@ -452,6 +525,8 @@ function createField(field, value, typed = "") {
   if (field.type === "checkbox") input.type = "checkbox";
   else if (field.type !== "textarea" && !field.options && !field.ref) input.type = field.type || "text";
   if (field.step) input.step = field.step;
+  if (field.min != null) input.min = field.min;
+  if (field.max != null) input.max = field.max;
   if (field.placeholder) input.placeholder = field.placeholder;
   if (field.required) { input.required = true; label.textContent += " *"; }
   if (field.type === "checkbox") input.checked = Boolean(value);
@@ -580,7 +655,12 @@ async function saveRecord(form) {
       }
       if (field.required && !value && value !== 0 && value !== false) throw new Error(`Le champ « ${field.label} » est requis par le schéma actuel.`);
       if (field.euros && value !== "") { const amount = Number(value); if (!Number.isFinite(amount) || amount < 0) throw new Error("Le prix doit être un nombre positif ou nul."); value = Math.round(amount * 100); }
-      else if (field.type === "number" && value !== "") { value = Number(value); if (!Number.isFinite(value)) throw new Error(`Valeur numérique invalide pour « ${field.label} ».`); }
+      else if (field.type === "number" && value !== "") {
+        value = Number(value); if (!Number.isFinite(value)) throw new Error(`Valeur numérique invalide pour « ${field.label} ».`);
+        if (field.zeroMeansNone && value === 0) value = "";
+        else if (field.integer && !Number.isInteger(value)) throw new Error(`« ${field.label} » doit être un nombre entier.`);
+        if (value !== "" && ((field.min != null && value < field.min) || (field.max != null && value > field.max))) throw new Error(`« ${field.label} » doit être compris entre ${field.min} et ${field.max}.`);
+      }
       if (field.richBody) value = contentEditor ? contentEditor.getBlocks() : JSON.parse(input.value || "[]");
       // Copie en texte brut (recherche, référencement) d'un contenu mis en forme.
       if (field.plainText) record[field.plainText] = blocksToText(value).join("\n\n");

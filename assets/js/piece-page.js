@@ -8,6 +8,7 @@ import { favoriteButton } from "./favorites.js";
 import { pieceUrl, renderNeighbours } from "./detail-nav.js";
 import { pageLink, sharePanel } from "./share.js";
 import { specimenAlt } from "./alt-text.js";
+import { fillPrice, promoBand } from "./promo.js";
 import { loadLinkedPages, loadOthersOfMine, loadSimilar, pagesBlock, relatedBlock } from "./related.js";
 
 const key = new URLSearchParams(window.JM_PARAMS ?? location.search).get("ref");
@@ -75,7 +76,8 @@ function render(client, item) {
   row("Poids", item.weight_grams == null ? "" : `${String(item.weight_grams).replace(".", ",")} g`);
   row("Date de découverte", clean(item.discovery_date_text));
   const price = document.createElement("div"); price.className = "price";
-  price.textContent = new Intl.NumberFormat("fr-FR", { style: "currency", currency: item.currency || "EUR" }).format(item.price_cents / 100);
+  fillPrice(price, item);
+  const promo = promoBand(item, "promo-band promo-band--page");
   const contact = sold ? document.createElement("p") : document.createElement("a");
   if (sold) { contact.className = "meta sold-note"; contact.textContent = "Cette pièce a été vendue."; price.classList.add("is-sold"); }
   else { contact.className = "btn"; contact.href = `contact.html?reference=${encodeURIComponent(item.reference)}`; contact.textContent = "Me contacter"; }
@@ -85,6 +87,8 @@ function render(client, item) {
     spec: { title: name, wrapTitle: true, date: "Boutique Jeremineralogie", note: [clean(item.mine?.name), localityName].filter(Boolean).join(" · "), logo: cover || "/assets/decor/logo-jeux.webp", logoWidth: 880, logoMaxHeight: 960, logoFrame: Boolean(cover), footer: "À découvrir dans ma boutique" },
     text: `${name} — Jeremineralogie`, url: pageLink(), fileName: `piece-${item.reference || item.slug || "boutique"}.png`, label: "📲 Partager cette pièce", previewAlt: "Image de la pièce à partager"
   }));
+  // Bandeau de promotion : juste sous la photo (et ses miniatures), jamais sur la photo.
+  if (promo) left.append(promo);
   wrap.append(left, details); root.replaceChildren(wrap);
   document.querySelector("[data-seo]")?.remove();
   renderCrumbs([["Accueil", "/"], ["Boutique", "/boutique.html"], [name]]);
