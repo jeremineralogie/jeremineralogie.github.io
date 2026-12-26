@@ -1,4 +1,5 @@
 import { fitCardText } from "./card-fit.js";
+import { fillPrice, promoBand, salePriceCents } from "./promo.js";
 import { loadPublishedContent, publicMediaUrl, shopItemName, showLoadError, watchContent } from "./content-repository.js";
 import { pieceUrl } from "./detail-nav.js";
 import { slugOf } from "./clean-urls.js";
@@ -36,7 +37,7 @@ function render() {
   // Tri par prix (le tri « les plus récentes » garde l'ordre d'origine) ; à prix égal, l'ordre d'origine est conservé.
   const order = sortSelect?.value;
   const soldLast = (a, b) => (a.sale_status === "sold") - (b.sale_status === "sold");
-  if (order) visible = [...visible].sort((a, b) => soldLast(a, b) || (order === "asc" ? 1 : -1) * ((a.price_cents ?? 0) - (b.price_cents ?? 0)));
+  if (order) visible = [...visible].sort((a, b) => soldLast(a, b) || (order === "asc" ? 1 : -1) * (salePriceCents(a) - salePriceCents(b)));
   const forSale = visible.filter(item => item.sale_status !== "sold").length;
   count.textContent = `${forSale} spécimen${forSale === 1 ? "" : "s"} disponible${forSale === 1 ? "" : "s"}${visible.length > forSale ? ` · ${visible.length - forSale} vendu${visible.length - forSale === 1 ? "" : "s"}` : ""}`;
   empty.hidden = visible.length > 0;
@@ -53,7 +54,8 @@ function render() {
     const heading = document.createElement("h3"); heading.textContent = shopItemName(item); body.append(heading);
     const meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = item.mine?.name || item.provenance || item.locality_name || item.locality?.name || ""; body.append(meta);
-    const price = document.createElement("div"); price.className = "price"; price.textContent = item.sale_status === "sold" ? "Vendu" : new Intl.NumberFormat("fr-FR", { style: "currency", currency: item.currency || "EUR" }).format(item.price_cents / 100); body.append(price);
+    const price = document.createElement("div"); price.className = "price"; if (item.sale_status === "sold") price.textContent = "Vendu"; else fillPrice(price, item); body.append(price);
+    const band = promoBand(item); if (band) body.append(band);
     const more = document.createElement("div"); more.className = "more"; more.textContent = "Voir la fiche"; body.append(more);
     card.append(body); grid.append(card); fitCardText(card);
   });

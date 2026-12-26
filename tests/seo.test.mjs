@@ -126,3 +126,27 @@ test("le menu, le logo et le pied de page des fiches pointent vers la racine du 
   assert.ok(html.includes('<base href="/">'), "la balise de base reste en place");
   assert.ok(html.includes('href="mailto:') || !html.includes('href="/mailto:'), "les liens mailto: ne sont pas modifiés");
 });
+
+// Promotions : prix barré puis prix réduit, bandeau sous la photo, prix réduit dans les données structurées et la description.
+const productOf = html => [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].map(match => JSON.parse(match[1].replace(/\\u003c/g, "<"))).find(block => block["@type"] === "Product");
+
+test("pièce en promotion : prix réduit, ancien prix barré, bandeau et données structurées cohérents", async () => {
+  const html = await read("pieces/jmpromo1/index.html");
+  assert.ok(html.includes('<s class="price-old">45,00 €</s>'), "ancien prix barré");
+  assert.ok(html.includes('<span class="price-now">39,60 €</span>'), "prix réduit");
+  assert.ok(html.includes('<div class="promo-band promo-band--page"><span class="promo-word">Promotion </span>−12\u00a0%</div>'), "bandeau");
+  assert.ok(html.indexOf("promo-band") < html.indexOf('class="details"'), "le bandeau est sous la photo, avant le bloc de détails");
+  const offer = productOf(html).offers;
+  assert.equal(offer.price, "39.60"); assert.equal(offer.availability, "https://schema.org/InStock");
+  assert.match(html, /<meta name="description" content="[^"]*39,60 € au lieu de 45,00 € \(−12 %\)/);
+});
+
+test("pièce sans promotion ou vendue : aucun bandeau, prix de base", async () => {
+  const normal = await read("pieces/jmquec1/index.html");
+  assert.ok(!normal.includes("promo-band") && !normal.includes("price-old"));
+  assert.ok(normal.includes('<div class="price">45,00 €</div>'));
+  assert.equal(productOf(normal).offers.price, "45.00");
+  const sold = await read("pieces/jmsold1/index.html");
+  assert.ok(!sold.includes("promo-band") && !sold.includes("price-old"), "une pièce vendue n'a pas de promotion");
+  assert.equal(productOf(sold).offers.availability, "https://schema.org/SoldOut");
+});

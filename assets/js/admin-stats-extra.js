@@ -3,6 +3,7 @@
 // Données : admin_engagement_stats (période choisie), admin_progress_stats (comptes), table shop_sales. Chaque carte sait s'afficher tant que la mise à jour de la base n'est pas appliquée.
 import { kpis, card, grid, note, empty, rankTable, duration, number, element } from "./admin-stats-ui.js";
 import { BADGES } from "./badges.js";
+import { salePriceCents } from "./promo.js";
 import { bestKnown, euros, groupByCountry, hardestQuestions, languageName, mostMissed, parseFicheTarget, percent, replayFigures, salesFigures } from "./admin-stats-engagement.js";
 
 const NOT_READY = "Cette mesure sera disponible dès que la mise à jour de la base de données aura été appliquée.";
@@ -64,7 +65,7 @@ async function drawSales(ctx, body) {
   const client = ctx.client; if (!client) { body.replaceChildren(empty(NOT_READY)); return; }
   const [salesResult, itemsResult] = await Promise.all([
     client.from("shop_sales").select("id,shop_item_id,reference,label,price_cents,sold_on").order("sold_on", { ascending: false }).limit(1000),
-    client.from("shop_items").select("id,reference,title,mineral_name,price_cents").eq("sale_status", "sold").limit(500)
+    client.from("shop_items").select("id,reference,title,mineral_name,price_cents,discount_percent").eq("sale_status", "sold").limit(500)
   ]);
   if (salesResult.error) { body.replaceChildren(empty("Les ventes seront disponibles dès que la mise à jour de la base de données aura été appliquée (table shop_sales).")); return; }
   const sales = salesResult.data || [], sold = itemsResult.data || [];
@@ -90,7 +91,8 @@ async function drawSales(ctx, body) {
   const day = element("input"); day.type = "date"; day.required = true; day.valueAsDate = new Date(); day.setAttribute("aria-label", "Date de vente");
   const save = element("button", "btn", "Enregistrer la vente"); save.type = "submit";
   const status = element("p", "stats-note"); status.setAttribute("role", "status");
-  select.addEventListener("change", () => { label.hidden = select.value !== "other"; const item = sold.find(entry => entry.id === select.value); if (item && item.price_cents && !price.value) price.value = String(item.price_cents / 100); });
+  select.addEventListener("change", () => { label.hidden = select.value !== "other"; const item = sold.find(entry => entry.id === select.value); // Prix proposé : celui de la vente, promotion comprise (la pièce est « vendue », donc on la calcule comme disponible).
+    if (item && item.price_cents && !price.value) price.value = String(salePriceCents({ ...item, sale_status: "available" }) / 100); });
   form.append(select, label, price, day, save, status);
   form.addEventListener("submit", async event => {
     event.preventDefault();

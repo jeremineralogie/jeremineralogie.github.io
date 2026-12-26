@@ -952,3 +952,16 @@ body.acct-open{overflow:hidden}
 @media(min-width:1100px){
   #articles-grid>.card.card-wide,#archives-grid>.card.card-wide,#home-articles .grid>.card.card-wide,#home-archives .grid>.card.card-wide{flex:0 1 calc((100% - 26px)/2);max-width:600px}
 }
+
+/* ===== Promotions de la boutique =====
+   Prix barré puis prix réduit ; bandeau « Promotion −12 % » posé sur l'angle supérieur de la carte (jamais sur la photo).
+   Sur la fiche d'une pièce, le bandeau se place au-dessus du prix. */
+.price.has-promo,.card .card-body .price.has-promo{justify-content:flex-start}
+.price-line{display:inline-flex;align-items:baseline;gap:.5em;margin:0 auto;white-space:nowrap}
+.price-old{font-size:.66em;text-decoration:line-through;text-decoration-thickness:.09em;opacity:.7;font-weight:400}
+.price-now{font-weight:600;color:#fff1c9}
+.promo-band{display:inline-block;padding:.32em 1em .36em;border-radius:999px;background:linear-gradient(180deg,#f6dc8c,#d9a640 55%,#b8821f);color:#2a1305;font-family:Inter,system-ui,sans-serif;font-weight:600;letter-spacing:.06em;text-transform:uppercase;line-height:1.1;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.55);text-shadow:0 1px 0 rgba(255,255,255,.35)}
+.card .card-body .promo-band{position:absolute;top:2.6%;right:5%;left:auto;font-size:max(2.9cqw,7px);z-index:4}
+@container (max-width:240px){.card .card-body .promo-band .promo-word{display:none}.card .card-body .promo-band{font-size:max(3.8cqw,8px);padding:.3em .75em .34em}}
+.promo-band--page{display:block;width:fit-content;margin:12px auto 4px;font-size:.82rem;padding:.4em 1.3em .44em}
+.price.is-sold + .promo-band,.card .price.is-sold ~ .promo-band{display:none}
