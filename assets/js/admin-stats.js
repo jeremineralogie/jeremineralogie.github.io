@@ -54,6 +54,9 @@ async function load() {
   const span = (a, b) => ({ p_from: iso(a), p_to: iso(b) });
   const none = { data: null, error: { message: "période précédente non conservée" } };
   const ask = (name, args, wanted) => wanted ? client.rpc(name, args) : none;
+  // Visites de robots : les nouvelles sont marquées avant le calcul (les statistiques les ignorent). Un échec ici n'empêche pas l'affichage.
+  try { const { error } = await client.rpc("flag_robot_visits"); if (error) console.warn("Statistiques : marquage des robots indisponible :", error.message); } catch (error) { console.warn("Statistiques : marquage des robots indisponible :", error); }
+  if (mine !== requestId) return;
   const [current, previous] = await Promise.all([client.rpc("admin_page_stats", { ...span(from, to), p_bucket: "day" }), ask("admin_page_stats", { ...span(previousFrom, previousTo), p_bucket: "day" }, compare)]);
   if (mine !== requestId) return;
   if (current.error) { status.textContent = `Impossible de charger les statistiques : ${current.error.message}`; body.hidden = true; return; }
@@ -64,9 +67,9 @@ async function load() {
   ]);
   if (mine !== requestId) return;
   // Engagement (temps passé, langue, réponses aux jeux…) et progression des comptes : indisponibles tant que la mise à jour de la base n'est pas appliquée.
-  const [engagementResult, progressResult] = await Promise.all([client.rpc("admin_engagement_stats", span(from, to)), client.rpc("admin_progress_stats")]);
+  const [engagementResult, progressResult, robotsResult] = await Promise.all([client.rpc("admin_engagement_stats", span(from, to)), client.rpc("admin_progress_stats"), client.rpc("admin_robot_summary", span(from, to))]);
   if (mine !== requestId) return;
-  [["admin_engagement_stats", engagementResult], ["admin_progress_stats", progressResult]].forEach(([name, result]) => { if (result.error) console.warn(`Statistiques : ${name} indisponible (${result.error.message})`); });
+  [["admin_engagement_stats", engagementResult], ["admin_progress_stats", progressResult], ["admin_robot_summary", robotsResult]].forEach(([name, result]) => { if (result.error) console.warn(`Statistiques : ${name} indisponible (${result.error.message})`); });
   const ok = result => result.error ? null : result.data;
   [["admin_more_stats", more], ["admin_event_stats", events], ["admin_account_stats", accounts], ["admin_section_stats", sections], ["admin_page_report", report]].forEach(([name, result]) => { if (result.error) console.warn(`Statistiques : ${name} indisponible :`, result.error.message); });
   const wanted = [...(current.data.entities || [])];
@@ -89,7 +92,7 @@ async function load() {
   [names] = await Promise.all([resolveNames(wanted), loadResultNames()]);
   if (mine !== requestId) return;
   view = {
-    days, from, to, client, engagement, progress: ok(progressResult), data: current.data, more: ok(more), events: ok(events), accounts: ok(accounts), sections: ok(sections),
+    days, from, to, client, engagement, progress: ok(progressResult), robots: ok(robotsResult), data: current.data, more: ok(more), events: ok(events), accounts: ok(accounts), sections: ok(sections),
     report: mergeReportPieces(ok(report)), previousReport: mergeReportPieces(ok(reportBefore)),
     previous: { data: ok(previous), events: ok(eventsBefore), accounts: ok(accountsBefore), sections: ok(sectionsBefore) }
   };
