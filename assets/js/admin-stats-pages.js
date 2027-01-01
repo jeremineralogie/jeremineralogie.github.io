@@ -81,8 +81,16 @@ function general(ctx) {
     card("Ce qui a été le plus vu dans chaque page", rankTable([{ label: "Page", key: "page", text: true }, { label: "Vues ou parties", key: "views", bar: true }], mostViewed(ctx), { first: "Le plus vu", limit: 20, emptyText: "Rien de consulté sur cette période." }), note("Pour les jeux, le nombre est celui des parties jouées.")),
     timeAndScroll(ctx, helpers),
     audienceOrigin(ctx),
-    navigationClicks(ctx)
+    navigationClicks(ctx),
+    ...robotsNote(ctx)
   ];
+}
+
+// Rappel des visites de robots écartées (profil détaillé dans la migration robot_visits) : on sait toujours ce qui n'est pas compté.
+export function robotsNote(ctx) {
+  const robots = ctx.robots;
+  if (!robots || !Number(robots.visits)) return [];
+  return [card("Visites de robots écartées", note(`${number(robots.visits)} visite${robots.visits > 1 ? "s" : ""} (${number(robots.pages)} page${robots.pages > 1 ? "s" : ""}) de cette période ne sont comptées nulle part ci-dessus. Ce sont des navigateurs non français qui ouvrent une seule page, sans rester, sans défiler, sans cliquer et sans venir d’un autre site : le comportement d’un robot, pas d’une personne. Depuis le début : ${number(robots.total)} visites écartées. Rien n’est supprimé dans la base.`))];
 }
 
 // Le contenu le plus consulté de chaque page : pièce, spécimen, article, document, fiche, terme, jeu.
